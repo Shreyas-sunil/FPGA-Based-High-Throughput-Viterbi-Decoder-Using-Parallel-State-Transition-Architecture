@@ -1,0 +1,9 @@
+sim/vectors/
+sim/obj_dir/
+sim/*.vvp
+sim/sim.log
+build/
+.Xil/
+*.jou
+*.log
+__pycache__/

@@ -1,0 +1,12 @@
+name: rtl-regression
+on: [push, pull_request]
+jobs:
+  sim:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y verilator python3-numpy
+      - run: make -C sim model-test
+      - run: make -C sim lint
+      - run: make -C sim FRAMES=2000 SEED=1
+      - run: make -C sim clean && make -C sim FRAMES=800 SEED=2 LMAX=64 IW=3
