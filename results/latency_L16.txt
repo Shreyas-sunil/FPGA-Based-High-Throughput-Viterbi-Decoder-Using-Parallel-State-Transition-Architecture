@@ -1,0 +1,40 @@
+k=64 NR=36 LMAX=16 IW=2 ports=1 engines=1 f_clk=100.0 MHz (assumed)
+worst-case bound (cycles): 2942
+
+Eb/N0 2.0 dB: mean rank 2.006, erasure 1.08e-01
+  cycles mean 490.2  p99 2867  p99.9 2942  max 2942  bound 2942
+  serial throughput 12.1 Mb/s (target)
+  decoupled: A=80 rho=5.128 throughput 15.6 Mb/s (target)
+  decoupled schedule unstable at this SNR (rho >= 1)
+
+Eb/N0 3.0 dB: mean rank 1.354, erasure 1.17e-02
+  cycles mean 210.5  p99 2010  p99.9 2937  max 2942  bound 2942
+  serial throughput 25.9 Mb/s (target)
+  decoupled: A=80 rho=1.632 throughput 49.0 Mb/s (target)
+  decoupled schedule unstable at this SNR (rho >= 1)
+
+Eb/N0 4.0 dB: mean rank 1.096, erasure 8.50e-04
+  cycles mean 141.0  p99 550  p99.9 1838  max 2942  bound 2942
+  serial throughput 36.0 Mb/s (target)
+  decoupled: A=80 rho=0.762 throughput 80.0 Mb/s (target)
+  wait: Kingman 411.0  Lindley 379.9 cycles; sojourn p99 3036  p99.9 4544; FIFO occupancy p99.9 54  max 60
+k=64 NR=36 LMAX=16 IW=2 ports=3 engines=2 f_clk=100.0 MHz (assumed)
+worst-case bound (cycles): 2942
+
+Eb/N0 2.0 dB: mean rank 2.006, erasure 1.08e-01
+  cycles mean 490.2  p99 2867  p99.9 2942  max 2942  bound 2942
+  serial throughput 12.1 Mb/s (target)
+  decoupled: A=80 rho=1.184 throughput 67.6 Mb/s (target)
+  decoupled schedule unstable at this SNR (rho >= 1)
+
+Eb/N0 3.0 dB: mean rank 1.354, erasure 1.17e-02
+  cycles mean 210.5  p99 2010  p99.9 2937  max 2942  bound 2942
+  serial throughput 25.9 Mb/s (target)
+  decoupled: A=80 rho=0.470 throughput 80.0 Mb/s (target)
+  wait: Kingman 50.8  Lindley 18.0 cycles; sojourn p99 943  p99.9 1279; FIFO occupancy p99.9 9  max 14
+
+Eb/N0 4.0 dB: mean rank 1.096, erasure 8.50e-04
+  cycles mean 141.0  p99 550  p99.9 1838  max 2942  bound 2942
+  serial throughput 36.0 Mb/s (target)
+  decoupled: A=80 rho=0.295 throughput 80.0 Mb/s (target)
+  wait: Kingman 5.7  Lindley 0.6 cycles; sojourn p99 291  p99.9 823; FIFO occupancy p99.9 1  max 8
