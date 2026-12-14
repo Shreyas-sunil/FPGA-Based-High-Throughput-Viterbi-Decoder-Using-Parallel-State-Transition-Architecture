@@ -8,12 +8,13 @@
 //           data bit i = decoded information bit u_i; tlast = 1.
 `timescale 1ns/1ps
 module slvd_axis #(
-  parameter N        = 64,
+  parameter N        = 72,
   parameter CRCW     = 8,
-  parameter [CRCW:0] CRC_POLY = 9'h107,
+  parameter [CRCW:0] CRC_POLY = 9'h145,
   parameter IW       = 2,
   parameter LMAX     = 16,
   parameter SW       = 3,
+  parameter ET       = 63,
   parameter K        = N - CRCW,
   parameter OW       = ((K + 24 + 7) / 8) * 8
 )(
@@ -33,7 +34,7 @@ module slvd_axis #(
   wire [7:0]   rank;
   wire [15:0]  cycles;
 
-  slvd_core #(.N(N), .CRCW(CRCW), .CRC_POLY(CRC_POLY), .IW(IW), .LMAX(LMAX), .SW(SW)) u_core (
+  slvd_core #(.N(N), .CRCW(CRCW), .CRC_POLY(CRC_POLY), .IW(IW), .LMAX(LMAX), .SW(SW), .ET(ET)) u_core (
     .clk(aclk), .rst(~aresetn),
     .in_valid(s_axis_tvalid), .in_ready(s_axis_tready), .in_sym(s_axis_tdata[4*SW-1:0]),
     .out_valid(m_axis_tvalid), .out_ready(m_axis_tready),

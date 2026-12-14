@@ -7,6 +7,7 @@ FRAMES ?= 400
 SEED   ?= 1
 LMAX   ?= 16
 IW     ?= 2
+ET     ?= -1
 VEC    := vectors
 RTL    := ../rtl/slvd_bm4.v ../rtl/slvd_pq.v ../rtl/slvd_core.v
 PY     ?= python3
@@ -14,7 +15,7 @@ PY     ?= python3
 all: run
 
 $(VEC)/params.vh: ../model/slvd_golden.py ../model/gen_vectors.py
-	$(PY) ../model/gen_vectors.py --out $(VEC) --frames $(FRAMES) --seed $(SEED) --lmax $(LMAX) --iw $(IW)
+	$(PY) ../model/gen_vectors.py --out $(VEC) --frames $(FRAMES) --seed $(SEED) --lmax $(LMAX) --iw $(IW) --et $(ET)
 
 obj_dir/Vtb: $(RTL) ../tb/tb_slvd_core.v $(VEC)/params.vh
 	verilator --binary --timing -O3 -Wno-fatal -Wno-lint -Wno-style -I$(VEC) \

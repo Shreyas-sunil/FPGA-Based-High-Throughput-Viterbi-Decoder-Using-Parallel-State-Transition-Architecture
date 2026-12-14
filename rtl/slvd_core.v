@@ -12,19 +12,23 @@
 //   4. Min-metric tree (log2(64)=6 cycles) selects the best end state.
 //   5. Serial list engine: traceback (1 cycle/stage), combinational
 //      tail-biting + CRC syndrome check, lazy child expansion into a bounded
-//      sorted queue (slvd_pq), pop of the next-best candidate.
+//      sorted queue (slvd_pq), pop of the next-best candidate. Detours whose
+//      stored delta exceeds ET are not inserted (edge-reduced sectionalized
+//      trellis, Pi and Zhao, IEEE TBC 2025; radix-4 = section length 2).
 // The bit-true reference is model/slvd_golden.py.
 `timescale 1ns/1ps
 module slvd_core #(
-  parameter N        = 64,        // tail-biting block length (data + CRC)
+  parameter N        = 72,        // tail-biting block length (data + CRC)
   parameter CRCW     = 8,
-  parameter [CRCW:0] CRC_POLY = 9'h107,  // placeholder CRC-8 [verify vs DSO CRC]
+  parameter [CRCW:0] CRC_POLY = 9'h145,  // DSO CRC-8, nu=6 TBCC, k=64 (Yang et al. 2022)
   parameter IW       = 2,         // wrap-around forward iterations
   parameter LMAX     = 16,        // list cap (<= 128)
   parameter SW       = 3,         // soft symbol width
   parameter PMW      = 10,        // modulo path-metric width
   parameter DW       = 6,         // stored delta width
-  parameter CW       = 12         // list path-cost width
+  parameter CW       = 12,        // list path-cost width
+  parameter ET       = (1 << DW) - 1  // edge-reduction threshold: insert a detour
+                                      // only if its delta <= ET (default: off)
 )(
   input  wire              clk,
   input  wire              rst,
@@ -244,7 +248,17 @@ module slvd_core #(
   // queue
   wire          pq_clr = rst | (st == ST_LOAD);
   wire          pq_ins_e = (st == ST_EXPE) && (es != best);
-  wire          pq_ins_d = (st == ST_EXP) && (ex_x != ex_d);
+  // edge-reduction gate; ET >= 2^DW-1 means no pruning (no comparator)
+  wire          et_pass;
+  generate
+    if (ET >= (1 << DW) - 1) begin : g_et_off
+      assign et_pass = 1'b1;
+    end else begin : g_et_on
+      localparam [DW-1:0] ETV = ET;
+      assign et_pass = (ex_dl <= ETV);
+    end
+  endgenerate
+  wire          pq_ins_d = (st == ST_EXP) && (ex_x != ex_d) && et_pass;
   wire          pq_ins = pq_ins_e | pq_ins_d;
   wire [CW-1:0] pq_ins_cost = pq_ins_e ? es_cost : ex_cost;
   wire [LW-1:0] l_lw = l[LW-1:0];
