@@ -1,7 +1,9 @@
 """Self-checks of the golden model. Run: python3 model/test_golden.py"""
 import numpy as np
 
-from slvd_golden import Params, crc_bits, crc_ok, decode, make_frame, tb_encode
+from slvd_float import decode_float
+from slvd_golden import (Params, crc_bits, crc_ok, decode, fwd_cycles, list_cycles, make_frame,
+                         tb_encode, worst_case_cycles)
 
 
 def test_tb_encoder_closes():
@@ -11,8 +13,13 @@ def test_tb_encoder_closes():
 
 
 def test_crc_roundtrip():
-    d = [1, 0, 1, 1, 0, 0, 1, 0] * 7
-    assert crc_ok(d + crc_bits(d, 8, 0x107), 8, 0x107)
+    d = [1, 0, 1, 1, 0, 0, 1, 0] * 8
+    assert crc_ok(d + crc_bits(d, 8, 0x145), 8, 0x145)
+
+
+def test_defaults_dso_crc():
+    P = Params()
+    assert (P.K, P.N, P.CRC_POLY) == (64, 72, 0x145)
 
 
 def test_noiseless_rank1():
@@ -34,6 +41,36 @@ def test_list_costs_nondecreasing():
         assert all(a <= b for a, b in zip(r.path_costs, r.path_costs[1:]))
         seen_list |= r.rank > 1
     assert seen_list
+
+
+def test_cycle_model():
+    P = Params(LMAX=8)
+    rng = np.random.default_rng(4)
+    for snr in (None, 4.0, 2.0, 0.0):
+        for _ in range(100):
+            _, sym = make_frame(rng, P, snr)
+            r = decode(sym, P)
+            assert r.cycles <= worst_case_cycles(P)
+            assert list_cycles(r, P) == r.cycles - fwd_cycles(P)
+    _, sym = make_frame(rng, P, None)
+    assert decode(sym, P).cycles == fwd_cycles(P) + P.NR + 2   # rank-1 frame
+
+
+def test_float_reference():
+    P = Params()
+    rng = np.random.default_rng(5)
+    for _ in range(10):
+        data, _, y = make_frame(rng, P, None, return_y=True)
+        r = decode_float(y, P)
+        assert not r.erasure and r.rank == 1 and r.data == data
+
+
+def test_edge_threshold_off_is_identity():
+    rng = np.random.default_rng(6)
+    for _ in range(100):
+        _, sym = make_frame(rng, Params(), 1.5)
+        a, b = decode(sym, Params()), decode(sym, Params(ET=63))
+        assert (a.data, a.rank, a.cycles) == (b.data, b.rank, b.cycles)
 
 
 if __name__ == "__main__":

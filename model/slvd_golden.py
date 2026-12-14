@@ -32,6 +32,17 @@ Decoding algorithm
    (start state == end state) and the CRC passes. Children of a path are only
    generated when the path fails (lazy expansion), so rank-1 frames cost one
    traceback. After LMAX rejected paths the frame is declared an erasure.
+3. Edge-reduction threshold ET (hardware form of the edge-reduced sectionalized
+   trellis of Pi and Zhao, IEEE TBC 2025, DOI 10.1109/TBC.2025.3611594): a detour
+   candidate is inserted into the list queue only if its stored delta <= ET.
+   ET = 2^DW - 1 (default) disables pruning. The radix-4 trellis used here is a
+   sectionalized trellis with section length 2.
+4. Cycle model: decode() also returns the exact cycle count that the RTL
+   reports on out_cycles (forward + list search, excluding input loading).
+
+Code defaults: k = 64 information bits, 8-bit DSO CRC 0x145 for the
+(133, 171) nu=6 TBCC at k=64 (Yang et al., IEEE TIT 2022, Table III), so the
+tail-biting block is N = 72 trellis bits (36 radix-4 stages).
 """
 from __future__ import annotations
 
@@ -106,14 +117,19 @@ def crc_ok(bits, crcw: int, poly: int) -> bool:
 
 @dataclass
 class Params:
-    N: int = 64          # tail-biting block length (data + CRC bits)
+    N: int = 72          # tail-biting block length (data + CRC bits)
     CRCW: int = 8        # CRC width
-    CRC_POLY: int = 0x107  # placeholder CRC-8; replace with a DSO CRC from Yang et al. [verify]
+    CRC_POLY: int = 0x145  # DSO CRC-8 for nu=6 (133,171) TBCC, k=64 (Yang et al. 2022, Table III)
     IW: int = 2          # wrap-around forward iterations
     LMAX: int = 16       # list cap
     SW: int = 3          # soft symbol width
     DW: int = 6          # stored delta width (saturating)
     CW: int = 12         # path cost width (saturating)
+    ET: int = -1         # edge-reduction threshold on stored deltas; -1 = 2^DW-1 (off)
+
+    @property
+    def ETV(self):
+        return (1 << self.DW) - 1 if self.ET < 0 else self.ET
 
     @property
     def NR(self):
@@ -131,6 +147,9 @@ class Result:
     rank: int            # 1-based list rank of the accepted path, 0 on erasure
     paths_tried: int
     path_costs: list = field(default_factory=list)
+    cycles: int = 0      # RTL out_cycles (exact cycle model)
+    inserts: int = 0     # queue insertions (activity proxy)
+    jts: list = field(default_factory=list)  # traceback depth of each tried path
 
 
 def bm4_table(sym4, sw: int):
@@ -172,17 +191,29 @@ def states_to_bits(S, NR):
     return u
 
 
+def fwd_cycles(P: Params) -> int:
+    """Cycles from the last input beat to the first traceback step:
+    IW*NR forward + 1 flush + 6 min-tree + 1 root."""
+    return P.IW * P.NR + 8
+
+
 def decode(sym, P: Params = Params()) -> Result:
     NR = P.NR
     cmax = (1 << P.CW) - 1
+    et = P.ETV
     pm, dec, delta = forward(sym, P)
     best = int(np.argmin(pm))
     pmin = int(pm[best])
+    cyc = fwd_cycles(P)
+    nins = 0
+    jts: list = []
 
     queue_costs: list = []
     queue: list = []
 
     def insert(cost, cand):
+        nonlocal nins
+        nins += 1
         idx = bisect.bisect_right(queue_costs, cost)
         if idx >= P.LMAX:
             return
@@ -198,7 +229,7 @@ def decode(sym, P: Params = Params()) -> Result:
             cost, cand = 0, ("end", best)
         else:
             if not queue:
-                return Result([], True, 0, l, costs)
+                return Result([], True, 0, l, costs, cyc, nins, jts)
             cost, cand = queue_costs.pop(0), queue.pop(0)
         S = [0] * (NR + 1)
         if cand[0] == "end":
@@ -211,24 +242,66 @@ def decode(sym, P: Params = Params()) -> Result:
             jt = t - 1
         for j in range(jt, 0, -1):
             S[j - 1] = pred(S[j], int(dec[j][S[j]]))
+        cyc += 1 + jt + 1                      # traceback + check
+        jts.append(jt)
         paths.append(S)
         costs.append(cost)
         bits = states_to_bits(S, NR)
         if S[0] == S[NR] and crc_ok(bits, P.CRCW, P.CRC_POLY):
-            return Result(bits[:P.K], False, l + 1, l + 1, costs)
+            return Result(bits[:P.K], False, l + 1, l + 1, costs, cyc, nins, jts)
         if l == P.LMAX - 1:
             break
         # lazy expansion of the failed path
         if l == 0:
+            cyc += NS
             for s in range(NS):
                 if s != best:
                     insert(min(int(pm[s]) - pmin, cmax), ("end", s))
+        cyc += 1 + 4 * jt + 1                  # expansion + pop
         for j in range(jt, 0, -1):
             d = int(dec[j][S[j]])
             for x in range(4):
-                if x != d:
+                if x != d and int(delta[j][S[j]][x]) <= et:
                     insert(min(cost + int(delta[j][S[j]][x]), cmax), ("det", l, j, x))
-    return Result([], True, 0, P.LMAX, costs)
+    return Result([], True, 0, P.LMAX, costs, cyc, nins, jts)
+
+
+def list_cycles(r: Result, P: Params, ins_ports: int = 1) -> int:
+    """List-search cycles of a decoded frame (out_cycles minus fwd_cycles)
+    for a list engine with ins_ports queue insert ports. ins_ports=1 is the
+    current RTL (4 cycles per expanded stage, NS cycles of root expansion);
+    ins_ports=p>1 models p parallel inserts: ceil(3/p) cycles per stage and
+    ceil((NS-1)/p) cycles of root expansion (architecture option, not in RTL).
+    Reproduces r.cycles - fwd_cycles(P) exactly for ins_ports=1."""
+    per_stage = 4 if ins_ports == 1 else -(-3 // ins_ports)
+    root = NS if ins_ports == 1 else -(-(NS - 1) // ins_ports)
+    c = 0
+    n = len(r.jts)
+    for i, jt in enumerate(r.jts):
+        c += 1 + jt + 1
+        last = (i == n - 1)
+        if last and (not r.erasure or n == P.LMAX):
+            break                       # accepted, or erasure at the list cap
+        if i == 0:
+            c += root
+        c += 1 + per_stage * jt + 1
+    return c
+
+
+def worst_case_cycles(P: Params) -> int:
+    """Upper bound on out_cycles for list cap LMAX: every path fails and every
+    traceback/expansion spans all NR stages (end-state alternatives do)."""
+    NR = P.NR
+    c = fwd_cycles(P)
+    c += (1 + NR + 1)                          # root traceback + check
+    if P.LMAX == 1:
+        return c
+    c += NS + (1 + 4 * NR + 1)                 # root expansion + pop
+    for l in range(1, P.LMAX):
+        c += 1 + NR + 1                        # traceback (jt <= NR) + check
+        if l < P.LMAX - 1:
+            c += 1 + 4 * NR + 1                # expansion + pop
+    return c
 
 
 # ----------------------------------------------------------------- channel
@@ -239,8 +312,9 @@ def quantize(y, sw: int):
     return np.clip(q, 0, smax).astype(np.int64)
 
 
-def make_frame(rng, P: Params, ebn0_db=None):
-    """Random CRC-TBCC frame. ebn0_db=None gives noiseless hard symbols."""
+def make_frame(rng, P: Params, ebn0_db=None, return_y=False):
+    """Random CRC-TBCC frame. ebn0_db=None gives noiseless hard symbols.
+    With return_y=True also returns the unquantized channel samples."""
     data = list(rng.integers(0, 2, P.K))
     u = data + crc_bits(data, P.CRCW, P.CRC_POLY)
     c = np.array(tb_encode(u))
@@ -251,4 +325,6 @@ def make_frame(rng, P: Params, ebn0_db=None):
         rate = P.K / (2 * P.N)
         sigma = np.sqrt(1.0 / (2 * rate * 10 ** (ebn0_db / 10)))
         y = x + sigma * rng.standard_normal(len(x))
+    if return_y:
+        return data, quantize(y, P.SW), y
     return data, quantize(y, P.SW)
