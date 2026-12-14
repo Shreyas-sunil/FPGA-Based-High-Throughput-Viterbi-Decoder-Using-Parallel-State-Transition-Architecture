@@ -6,6 +6,7 @@
 2. **Forward pass.** IW wrap-around iterations. The path metrics at the end of an iteration initialize the next one (WAVA-style [3]). Every node chooses the minimum of 4 radix-4 candidates, with ties going to the lowest index. In the last iteration each node stores the survivor index and the 4 deltas (candidate minus survivor, saturated to DW bits).
 3. **Serial list search.** This follows the tree-trellis principle of the serial LVA [2]. A path is identified by its end state plus a set of detours. Its cost is the end-metric gap plus the sum of the detour deltas. Children always cost at least as much as their parent, so a best-first search over this tree emits paths in non-decreasing cost order. Since at most LMAX paths are ever emitted, a queue truncated to LMAX entries is enough.
 4. **Acceptance.** A path is accepted when S_0 == S_NR (tail-biting) and the CRC syndrome is zero. The frame is declared an erasure after LMAX rejected paths, or if the queue runs empty.
+6. **Edge reduction.** Detour candidates whose stored delta exceeds ET are not inserted, which is the hardware form of the edge-reduced sectionalized trellis of Pi and Zhao (IEEE TBC 2025, DOI 10.1109/TBC.2025.3611594). The radix-4 trellis is a sectionalized trellis with section length 2.
 5. **Lazy expansion.** The children of a path are inserted only after that path fails. Rank-1 frames therefore cost one traceback and no queue traffic. When the root path fails, its children include the 63 other end states.
 
 Scope note: with WAVA-initialized metrics, the list is ordered by the last-iteration metric. This is the standard hardware approximation of tail-biting ML. The exact TB-ML list decoder of [1] (for example, per-start-state or two-phase search) is a planned variant, and the golden model is structured so that it can be swapped in.
@@ -14,13 +15,13 @@ Scope note: with WAVA-initialized metrics, the list is ordered by the last-itera
 
 | Block | Implementation | Size (defaults) |
 |---|---|---|
-| Input buffer | 32 x 12 b register file | 384 FF / LUTRAM |
+| Input buffer | 36 x 12 b register file | 432 FF / LUTRAM |
 | BMU | 16 shared radix-4 metrics per cycle (`slvd_bm4.v`) | 16 x 5 b |
 | ACS array | 64 radix-4 units, all-pairs 4-way compare, modulo 10 b metrics, 1 stage per cycle | 64 x 4 adders + 6 comparators |
 | Delta stage | pipelined 1 cycle behind the ACS, 26 b per state per stage | 2,560 FF of pipeline |
-| Delta/decision memory | 32 rows x 1,664 b, simple dual port | about 24 BRAM36 (inferred) |
+| Delta/decision memory | 36 rows x 1,664 b, simple dual port | about 24 BRAM36 (inferred) [verify in Vivado] |
 | Min tree | 6-cycle iterative pairwise reduction | 64 x 16 b |
-| Path store | LMAX x 33 x 6 b | 3,168 FF at LMAX=16 |
+| Path store | LMAX x 37 x 6 b | 3,552 FF at LMAX=16 |
 | Candidate queue | systolic insertion sort, 1 insert or pop per cycle (`slvd_pq.v`) | LMAX x (12 + 20) b |
 | TB + CRC check | combinational: start == end state, XOR of 64 constant CRC columns | 1 cycle |
 
@@ -28,8 +29,8 @@ Scope note: with WAVA-initialized metrics, the list is ordered by the last-itera
 
 | Event | Cycles |
 |---|---|
-| Load | NR = 32 beats |
-| Forward | IW x NR = 64, plus 1 flush |
+| Load | NR = 36 beats |
+| Forward | IW x NR = 72, plus 1 flush |
 | Min tree + root | 7 |
 | Traceback of a path | (detour stage - 1) <= NR, plus 1 |
 | Check | 1 |
@@ -37,7 +38,7 @@ Scope note: with WAVA-initialized metrics, the list is ordered by the last-itera
 | Expansion of a failed path | 4 x (detour stage - 1) <= 128 |
 | Pop | 1 |
 
-A rank-1 frame takes 106 cycles after loading (measured in simulation).
+A rank-1 frame takes 118 cycles after loading (k=64, N=72). The golden model reproduces out_cycles exactly for every frame (`decode().cycles`, checked by the testbench), `worst_case_cycles()` gives the bound for a list cap (2942 cycles at LMAX=16), and `list_cycles()` models engines with parallel insert ports.
 
 ## 4. Roadmap toward the TCAS-I evaluation checklist
 
@@ -45,7 +46,7 @@ A rank-1 frame takes 106 cycles after loading (measured in simulation).
 2. Frame-level decoupling: double-buffer the input and the delta memory so that frame n+1's forward pass overlaps frame n's list search, joined by a FIFO. This is the queueing model in the paper framing.
 3. Raise the expansion rate to 3 inserts per cycle (3 parallel queue insert ports or a tree), which cuts expansion to about 1 cycle per stage.
 4. Overlap loading with the first forward iteration (process stages as they arrive).
-5. Replace the placeholder CRC with the DSO CRC of [1] for k=56/64, and add K=8 and k in {32, 64, 128}.
+5. Done 2026-12-14: DSO CRC 0x145 of [1] for k=64. Open: nu=8 codes and k in {32, 128} with their DSO CRCs.
 6. Zynq block design: PS, AXI DMA, slvd_axis, PYNQ driver, and on-board latency histograms.
 7. Analytical list-rank-to-throughput and latency model, validated against the `out_cycles` measurements.
 

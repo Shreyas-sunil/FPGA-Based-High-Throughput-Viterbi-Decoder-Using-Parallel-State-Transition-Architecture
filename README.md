@@ -2,25 +2,29 @@
 
 RTL, bit-true golden model and testbenches for a **parallel-state-transition serial list Viterbi decoder (PST-SLVD)** for CRC-aided tail-biting convolutional codes (CRC-TBCC), targeting a Zynq-7020 (PYNQ-Z2 / ZedBoard).
 
-## Status
+## Status (branch `claude/project-thread-y0a53i`, 2026-12-14)
 
-1. Python golden model of the full decoder: tail-biting encoder, CRC, radix-4 wrap-around forward pass, serial list search with CRC and tail-biting checks.
-2. Synthesizable Verilog-2005 RTL: 64 parallel radix-4 ACS units, a decision/delta BRAM, a min-metric tree, a serial list engine and a bounded sorted candidate queue. An AXI4-Stream wrapper is included.
-3. Self-checking testbench. Golden-model vectors run through the RTL with random input gaps and output back-pressure, and every frame is compared bit for bit.
-4. Verified: 3000 frames (LMAX=16, IW=2) and 1500 frames (LMAX=64, IW=3) at Eb/N0 from 0 to 4 dB plus noiseless frames, with 0 mismatches. Every list rank from 1 to 16 and the erasure path were exercised.
-5. Not yet done: Vivado synthesis and timing closure (scripts are provided but have not been run here), on-board measurement, and frame-level decoupling (the forward pass of frame n+1 overlapping the list search of frame n).
+1. Python golden model of the full decoder: tail-biting encoder, DSO CRC, radix-4 wrap-around forward pass, serial list search with CRC and tail-biting checks, edge-reduction threshold ET, and an exact cycle model of the RTL.
+2. Floating-point reference decoder and plain WAVA baseline (`model/slvd_float.py`), FER/BER cross-check with 95% Wilson intervals (`model/ber_xcheck.py`), and a throughput/latency/FIFO-depth model (`model/latency_model.py`).
+3. Synthesizable Verilog-2005 RTL: 64 parallel radix-4 ACS units, a decision/delta BRAM, a min-metric tree, a serial list engine and a bounded sorted candidate queue. An AXI4-Stream wrapper is included.
+4. Self-checking testbench. Golden-model vectors run through the RTL with random input gaps and output back-pressure. Data, erasure flag, list rank and the cycle count are compared for every frame.
+5. Verified in Verilator 5.020 on 2026-12-14: 3000 frames (LMAX=16), 1500 frames (LMAX=64, IW=3), 1500 frames (ET=16), 1000 frames (LMAX=8, ET=8) and 2 x 1000 frames after the lint fix, at Eb/N0 0 to 4 dB plus noiseless frames, with 0 mismatches including out_cycles.
+6. Not yet done: Vivado synthesis and timing closure (scripts provided, not run), on-board measurement, frame-level decoupling (milestone M3), parallel queue-insert ports and multiple list engines (modelled in `latency_model.py`, not in RTL), ASIC flow.
+
+All throughput and latency figures in this repository are targets derived from the cycle model at an assumed clock, not measurements, until post-route timing and on-board runs exist.
 
 ## Code and decoder parameters (defaults)
 
 | Parameter | Value |
 |---|---|
-| Code | rate 1/2, K=7 (64 states), G = 171, 133 (octal), tail-biting |
-| Block | N = 64 trellis bits = 56 data + 8 CRC bits |
-| CRC | 0x107 (x^8+x^2+x+1), a **placeholder**; replace with the DSO CRC for this code from Yang et al. [1] [verify] |
-| Soft input | 3-bit unsigned per coded bit |
-| Forward pass | radix-4, IW=2 wrap-around iterations, 10-bit modulo path metrics |
+| Code | rate 1/2, nu=6 (64 states), G = 171, 133 (octal), tail-biting |
+| Block | k = 64 information bits + 8 CRC bits = N = 72 trellis bits (36 radix-4 stages) |
+| CRC | 0x145 (x^8+x^6+x^2+1), DSO CRC for the (133,171) TBCC at k=64 [1, Table III] |
+| Soft input | 3-bit unsigned per coded bit (SW parameter) |
+| Forward pass | radix-4 (sectionalized trellis, section length 2), IW=2 wrap-around iterations, 10-bit modulo path metrics |
 | Stored deltas | 6-bit saturating, 4 per node per radix-4 stage |
 | List | LMAX=16 (cap), 12-bit saturating path cost |
+| Edge reduction | ET = 63 (off); detours with delta > ET are not inserted [2] |
 
 ## Repository layout
 
@@ -30,6 +34,10 @@ RTL, bit-true golden model and testbenches for a **parallel-state-transition ser
 | `model/test_golden.py` | model self-checks |
 | `model/gen_vectors.py` | RTL test-vector generator |
 | `model/fer_sim.py` | FER / UER / list-rank Monte Carlo |
+| `model/slvd_float.py` | floating-point SLVD reference and WAVA baseline |
+| `model/ber_xcheck.py` | float vs fixed vs WAVA FER/BER cross-check with confidence intervals |
+| `model/latency_model.py` | throughput, latency percentiles, worst-case bound, FIFO depth (D/G/E queue) |
+| `results/` | model outputs (targets, not hardware measurements) |
 | `rtl/slvd_bm4.v` | radix-4 branch-metric unit (16 shared metrics) |
 | `rtl/slvd_pq.v` | bounded sorted candidate queue (1 insert or pop per cycle) |
 | `rtl/slvd_core.v` | decoder core |
@@ -47,23 +55,30 @@ Requirements: Python 3 with numpy, and Verilator 5.x (`--timing` support). Icaru
 make -C sim model-test                  # golden-model self-checks
 make -C sim FRAMES=2000 SEED=1          # bit-true RTL regression
 make -C sim clean && make -C sim FRAMES=1000 LMAX=64 IW=3
+make -C sim FRAMES=1000 ET=16           # with edge reduction
 make -C sim lint                        # Verilator lint of the AXI wrapper + core
+python3 model/ber_xcheck.py --snrs 1,2,3,4 --min-errors 100 --lmax 16 --csv results/x.csv
+python3 model/latency_model.py --snrs 2,3,4 --frames 20000 --ports 3 --engines 2
 python3 model/fer_sim.py --snrs 1,2,3,4 --frames 5000
 vivado -mode batch -source fpga/zynq7020/synth_ooc.tcl     # Zynq-7020 OOC P&R
 vivado -mode batch -source fpga/zynq7020/package_ip.tcl    # IP for a block design
 ```
 
-## Measured latency (RTL simulation, cycles)
+## Cycle counts (RTL simulation, equal to the golden-model cycle model)
 
-1. A rank-1 frame takes 106 cycles from the last input beat to the output (2 x 32 forward + 1 flush + 6 min tree + 1 root + 33 traceback + 1 check). Loading takes 32 more beats.
-2. At an assumed 100 MHz with no overlap of loading, this gives about 40 Mb/s of information throughput for rank-1 frames. This is a starting point, not a result: f_max has not been measured.
-3. Mixed-SNR regression (0 to 4 dB): mean 684 cycles, max 2630 cycles (LMAX=16).
+1. A rank-1 frame takes 2 x 36 forward + 1 flush + 6 min tree + 1 root + 37 traceback + 1 check = 118 cycles after the last input beat. Loading takes 36 more beats.
+2. Worst case at LMAX=16: 2942 cycles (`worst_case_cycles`), reached in simulation.
+3. At an assumed 100 MHz, the serial schedule gives about 36 Mb/s of information throughput at 4 dB and 26 Mb/s at 3 dB (targets). The decoupled schedule with 3 insert ports and 2 list engines is input-bound at 80 Mb/s from 3 dB (target, model only).
 
 ## Sources
 
-1. H. Yang, E. Liang, M. Pan, R. D. Wesel, "CRC-Aided List Decoding of Convolutional Codes in the Short Blocklength Regime," IEEE Trans. Inf. Theory, 2022, DOI 10.1109/TIT.2022.3150717, https://arxiv.org/abs/2104.13905
-2. N. Seshadri, C.-E. W. Sundberg, "List Viterbi decoding algorithms with applications," IEEE Trans. Commun., vol. 42, 1994, DOI 10.1109/26.275303 [verify DOI]
-3. R. Y. Shao, S. Lin, M. P. C. Fossorier, "Two decoding algorithms for tailbiting codes," IEEE Trans. Commun., vol. 51, no. 10, 2003, DOI 10.1109/TCOMM.2003.818084 [verify DOI] (wrap-around Viterbi, WAVA)
-4. P. J. Black, T. H.-Y. Meng, "A 140-Mb/s, 32-state, radix-4 Viterbi decoder," IEEE JSSC, vol. 27, no. 12, 1992, DOI 10.1109/4.173108 [verify DOI] (radix-4 ACS)
-5. Wang et al., "Parallel List Decoding of Convolutional Codes: Algorithm and Implementation," IEEE TCAS-I, 2017, DOI 10.1109/TCSI.2017.2695536 (parallel-list baseline)
-6. J. Hulse, "FPGA Implementation of Decoders for CRC-Aided Tail-biting Convolutional Codes," UCLA M.S. thesis, 2022, https://escholarship.org/content/qt9rh9p8mn/qt9rh9p8mn.pdf
+1. H. Yang, E. Liang, M. Pan, R. D. Wesel, "CRC-Aided List Decoding of Convolutional Codes in the Short Blocklength Regime," IEEE Trans. Inf. Theory, 2022, DOI 10.1109/TIT.2022.3150717, https://arxiv.org/abs/2104.13905 (DSO CRC table)
+2. D. Pi, S. Zhao, "A Low-Complexity Serial List Viterbi Decoder of CRC-Aided TBCC for Broadcasting Services in 6G," IEEE Trans. Broadcast., 2025, DOI 10.1109/TBC.2025.3611594 (base paper)
+3. D. Pi, S. Zhao, "Tail-Biting Convolutional Codes for URLLC: Low-Complexity List Decoding and Rate-Compatible Construction," IEEE Trans. Commun., 2025, DOI 10.1109/TCOMM.2025.3578803
+4. W. Sui et al., "CRC-Aided High-Rate Convolutional Codes With Short Blocklengths for List Decoding," IEEE Trans. Commun., 2024, DOI 10.1109/TCOMM.2023.3324370
+5. K. Huang, S. Zhao, L. Yin, "Multi-Rate CRC-Aided TBCC via Bit Repetition: Construction and Decoding," IEEE Trans. Commun., 2026, DOI 10.1109/TCOMM.2026.3731769
+6. Y. Ren et al., "A Node-Based Polar List Decoder With Frame Interleaving and Ensemble Decoding Support," IEEE TCAS-I, 2024, DOI 10.1109/TCSI.2024.3443598
+7. Y. Yue et al., "QFEC: A 9.97 Gb/s Fully Configurable Quad-Mode Decoder for LDPC, Polar, Turbo, and Convolutional Codes," IEEE TCAS-I, 2026, DOI 10.1109/TCSI.2026.3669803
+8. F. Christen, D. Nonaca, C. Studer, "Fixed-Throughput GRAND with FIFO Scheduling," arXiv 2502.05124, 2025
+
+The full reference list (22 entries, 20 from 2024 to 2026) is in the development plan.

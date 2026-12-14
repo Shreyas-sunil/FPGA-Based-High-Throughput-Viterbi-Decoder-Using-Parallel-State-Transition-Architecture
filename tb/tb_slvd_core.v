@@ -1,13 +1,14 @@
 // Self-checking testbench: drives golden-model vectors through slvd_core with
 // random input gaps and output back-pressure, compares every output frame
-// bit for bit, and reports list-rank and latency statistics.
+// bit for bit (data, erasure, rank) and checks out_cycles against the cycle
+// model of the golden model, and reports list-rank and latency statistics.
 `timescale 1ns/1ps
 module tb_slvd_core;
   `include "params.vh"
   localparam NR = P_N / 2;
   localparam K  = P_N - P_CRCW;
   localparam SW = P_SW;
-  localparam EW = K + 9;
+  localparam EW = K + 25;   // {cycles[15:0], erasure, rank[7:0], data[K-1:0]}
 
   reg clk = 0, rst = 1;
   always #5 clk = ~clk;
@@ -26,7 +27,7 @@ module tb_slvd_core;
   wire [15:0]      out_cycles;
 
   slvd_core #(.N(P_N), .CRCW(P_CRCW), .CRC_POLY(P_CRC_POLY), .IW(P_IW),
-              .LMAX(P_LMAX), .SW(P_SW), .DW(P_DW), .CW(P_CW)) dut (
+              .LMAX(P_LMAX), .SW(P_SW), .DW(P_DW), .CW(P_CW), .ET(P_ET)) dut (
     .clk(clk), .rst(rst), .in_valid(in_valid), .in_ready(in_ready), .in_sym(in_sym),
     .out_valid(out_valid), .out_ready(out_ready), .out_data(out_data),
     .out_erasure(out_erasure), .out_rank(out_rank), .out_cycles(out_cycles));
@@ -59,11 +60,11 @@ module tb_slvd_core;
 
   // checker
   always @(posedge clk) if (!rst && out_valid && out_ready) begin
-    if ({out_erasure, out_rank, out_data} !== exp_mem[fout]) begin
+    if ({out_cycles, out_erasure, out_rank, out_data} !== exp_mem[fout]) begin
       errors = errors + 1;
-      $display("MISMATCH frame %0d: got er=%0d rank=%0d data=%h  exp er=%0d rank=%0d data=%h",
-               fout, out_erasure, out_rank, out_data,
-               exp_mem[fout][EW-1], exp_mem[fout][EW-2 -: 8], exp_mem[fout][K-1:0]);
+      $display("MISMATCH frame %0d: got cyc=%0d er=%0d rank=%0d data=%h  exp cyc=%0d er=%0d rank=%0d data=%h",
+               fout, out_cycles, out_erasure, out_rank, out_data,
+               exp_mem[fout][EW-1 -: 16], exp_mem[fout][K+8], exp_mem[fout][K+7 -: 8], exp_mem[fout][K-1:0]);
     end
     if (out_erasure) erasures = erasures + 1; else rank_hist[out_rank] = rank_hist[out_rank] + 1;
     cyc_sum = cyc_sum + out_cycles;

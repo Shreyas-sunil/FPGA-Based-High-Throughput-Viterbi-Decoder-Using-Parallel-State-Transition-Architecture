@@ -2,7 +2,8 @@
 
 Writes, into the output directory:
   sym.hex      NR lines per frame, each 4*SW bits (first symbol in the MSBs)
-  exp.hex      one line per frame: {erasure, rank[7:0], data[K-1:0]} (data bit i = u_i)
+  exp.hex      one line per frame: {cycles[15:0], erasure, rank[7:0], data[K-1:0]}
+               (data bit i = u_i; cycles = expected out_cycles from the cycle model)
   params.vh    Verilog localparams matching the vectors
 
 Usage: python3 model/gen_vectors.py --out sim/vectors --frames 400 --seed 1
@@ -22,10 +23,11 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--lmax", type=int, default=16)
     ap.add_argument("--iw", type=int, default=2)
+    ap.add_argument("--et", type=int, default=-1, help="edge-reduction threshold, -1 = off")
     ap.add_argument("--snrs", default="none,4,3,2,1.5,1,0.5,0",
                     help="comma list of Eb/N0 in dB; 'none' = noiseless")
     a = ap.parse_args()
-    P = Params(LMAX=a.lmax, IW=a.iw)
+    P = Params(LMAX=a.lmax, IW=a.iw, ET=a.et)
     rng = np.random.default_rng(a.seed)
     snrs = [None if s == "none" else float(s) for s in a.snrs.split(",")]
     os.makedirs(a.out, exist_ok=True)
@@ -43,8 +45,8 @@ def main():
             d = 0
             for i, b in enumerate(r.data):
                 d |= int(b) << i
-            e = (int(r.erasure) << (8 + P.K)) | (r.rank << P.K) | d
-            fe.write(f"{e:0{(P.K + 9 + 3) // 4}x}\n")
+            e = (r.cycles << (9 + P.K)) | (int(r.erasure) << (8 + P.K)) | (r.rank << P.K) | d
+            fe.write(f"{e:0{(P.K + 25 + 3) // 4}x}\n")
             key = "erasure" if r.erasure else f"rank{r.rank}"
             hist[key] = hist.get(key, 0) + 1
     with open(os.path.join(a.out, "params.vh"), "w") as fp:
@@ -53,6 +55,7 @@ def main():
         fp.write(f"localparam [P_CRCW:0] P_CRC_POLY = {P.CRCW + 1}'h{P.CRC_POLY:x};\n")
         fp.write(f"localparam P_IW = {P.IW};\nlocalparam P_LMAX = {P.LMAX};\n")
         fp.write(f"localparam P_SW = {P.SW};\nlocalparam P_DW = {P.DW};\nlocalparam P_CW = {P.CW};\n")
+        fp.write(f"localparam P_ET = {P.ETV};\n")
     print("golden outcome histogram:", dict(sorted(hist.items())))
 
 
