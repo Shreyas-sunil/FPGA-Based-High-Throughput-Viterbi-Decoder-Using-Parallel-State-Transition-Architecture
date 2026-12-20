@@ -4,7 +4,7 @@
 **Research focus:** A parallel-state-transition serial list Viterbi decoder (PST-SLVD) for CRC-aided tail-biting convolutional codes (CRC-TBCC)
 **Target platform:** AMD/Xilinx Zynq-7020 (primary). Kintex-7 / UltraScale+ and ASIC are stretch targets.
 **Target venue:** IEEE Transactions on Circuits and Systems I: Regular Papers (JCR 2026 Q1)
-**Document date:** 2026-12-13. **Status:** architecture and theory. RTL is being written in parallel. All numbers below are design targets or analytical estimates, not measurements.
+**Document date:** 2026-12-13, status updated 2026-12-20. **Status:** RTL, golden model and bit-true regression are in this repository (see the top-level README). Vivado implementation and on-board runs are still pending. All numbers below are design targets or analytical estimates, not measurements.
 
 Companion slide deck: [`PST-SLVD_overview.pptx`](PST-SLVD_overview.pptx). Diagram sources: [`images/`](images/).
 
@@ -38,7 +38,7 @@ Companion slide deck: [`PST-SLVD_overview.pptx`](PST-SLVD_overview.pptx). Diagra
 3. **Gap.** List Viterbi hardware exists only in the *parallel* list form, whose area grows with the worst-case list size [11][12]. No hardware serial list Viterbi decoder was found in the literature search ([16], project notes).
 4. **Approach.** A radix-4 (parallel-state-transition) wrap-around Viterbi forward pass, a serial next-best-path engine with a hardware priority queue, a pipelined CRC check with a list cap L_max, and FIFO decoupling between the forward pass and the list search.
 5. **Theory.** The list rank is a random variable whose distribution depends on SNR [10]. An analytical service-time model turns that distribution into sustained throughput, tail latency, FIFO depth and erasure rate.
-6. **Baseline spec.** Rate 1/2, K = 7, generators 171/133 (octal), 3-bit soft input, radix-4 ACS, modulo path metrics, BRAM-based survivor storage.
+6. **Baseline spec.** Rate 1/2, K = 7, generators 171/133 (octal), 3-bit soft input (4-bit verified as an option), radix-4 ACS, modulo path metrics, BRAM-based survivor storage.
 
 ![System overview](images/01_system_overview.png)
 *Figure 1. System view on the Zynq-7020. The ARM processing system streams soft inputs through AXI DMA into the decoder in the programmable logic and reads back decoded bits or an erasure flag.*
@@ -107,7 +107,7 @@ Companion slide deck: [`PST-SLVD_overview.pptx`](PST-SLVD_overview.pptx). Diagra
 1. Path metrics grow without bound. Subtracting the minimum metric each step costs a 64-input minimum search inside the ACS loop.
 2. **Modulo (two's-complement wrap-around) arithmetic** removes that cost [5][6]. Metrics overflow freely, and comparisons use the sign of the modular difference.
 3. The comparison is correct as long as the spread between any two live metrics stays below 2^(b-1), where b is the metric width.
-4. For K = 7 the spread is bounded by Δmax ≤ (K-1)·BM_max [5]. With 3-bit soft input, BM_max = 2·7 = 14 per branch, so Δmax ≤ 84. The width b ≥ ⌈log2(Δmax + 2·BM_max)⌉ + 1 = 8 bits. A 9-bit metric gives margin for radix-4. The RTL must confirm this bound with a saturation-free random test.
+4. For K = 7 the spread is bounded by Δmax ≤ (K-1)·BM_max [5]. With 3-bit soft input, BM_max = 2·7 = 14 per branch, so Δmax ≤ 84. The width b ≥ ⌈log2(Δmax + 2·BM_max)⌉ + 1 = 8 bits. With 4-bit input, Δmax ≤ 180 and b ≥ 10. The RTL uses b = 10 (PMW), which covers both widths; the bit-true regression against the unbounded golden model confirms it for SW = 3 and SW = 4.
 
 ![Modulo metrics](images/10_modulo_metrics.png)
 *Figure 6. Modulo path metrics on a circle of size 2^b.*
@@ -212,7 +212,7 @@ All quantities below are analytical. The model is to be validated against cycle-
 
 ## 13. Verification and measurement plan
 
-1. **Golden model.** Python reference: encoder, CRC, AWGN/BPSK channel, 3-bit quantizer, floating-point WAVA + SLVA, and a bit-exact fixed-point model that mirrors the RTL.
+1. **Golden model.** Python reference: encoder, CRC, AWGN/BPSK channel, front-end gain and 3- or 4-bit quantizer, floating-point WAVA + SLVA, and a bit-exact fixed-point model that mirrors the RTL.
 2. **Unit tests.** Branch metrics, ACS (including modulo wrap at the metric boundary), heap ordering, traceback, CRC, each against the golden model.
 3. **Top-level tests.** Random frames at several SNRs. Decoded bits, list rank and erasure flags must match the bit-exact model exactly.
 4. **Implementation.** Vivado synthesis and place-and-route; post-route f_max; LUT/FF/BRAM/DSP; power from switching activity (SAIF) captured on real decoding traffic.

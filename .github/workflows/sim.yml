@@ -10,3 +10,5 @@ jobs:
       - run: make -C sim lint
       - run: make -C sim FRAMES=2000 SEED=1
       - run: make -C sim clean && make -C sim FRAMES=800 SEED=2 LMAX=64 IW=3
+      - run: make -C sim clean && make -C sim FRAMES=1000 SEED=3 SW=4
+      - run: make -C sim clean && make -C sim FRAMES=800 SEED=4 ET=16

@@ -29,7 +29,7 @@ import numpy as np
 
 import heapq
 
-from slvd_golden import Params, decode, fwd_cycles, list_cycles, make_frame, worst_case_cycles
+from slvd_golden import Params, decode, default_gain, fwd_cycles, list_cycles, make_frame, worst_case_cycles
 
 
 def collect(P, snr, frames, seed, ports=1):
@@ -104,11 +104,13 @@ def main():
     ap.add_argument("--lmax", type=int, default=16)
     ap.add_argument("--iw", type=int, default=2)
     ap.add_argument("--fclk", type=float, default=100.0, help="assumed clock in MHz (target)")
+    ap.add_argument("--sw", type=int, default=3, help="soft symbol width")
+    ap.add_argument("--gain", type=float, default=None, help="front-end gain (default: 0.7 for SW=3, 0.5 for SW=4)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--ports", type=int, default=1, help="queue insert ports (1 = current RTL)")
     ap.add_argument("--engines", type=int, default=1, help="list engines behind the FIFO")
     a = ap.parse_args()
-    P = Params(LMAX=a.lmax, IW=a.iw)
+    P = Params(LMAX=a.lmax, IW=a.iw, SW=a.sw, GAIN=default_gain(a.sw, a.gain))
     print(f"k={P.K} NR={P.NR} LMAX={P.LMAX} IW={P.IW} ports={a.ports} engines={a.engines} "
           f"f_clk={a.fclk} MHz (assumed)")
     print("worst-case bound (cycles):", worst_case_cycles(P))

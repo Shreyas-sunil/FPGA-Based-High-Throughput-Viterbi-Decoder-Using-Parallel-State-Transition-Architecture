@@ -21,7 +21,7 @@ from multiprocessing import Pool
 import numpy as np
 
 from slvd_float import decode_float
-from slvd_golden import Params, decode, make_frame
+from slvd_golden import Params, decode, default_gain, make_frame
 
 DECODERS = ("float", "fixed", "wava")
 
@@ -69,7 +69,7 @@ def simulate_point(snr, P, a, pool, seed_base):
     chunk = a.chunk
     rnd = 0
     pd = dict(N=P.N, CRCW=P.CRCW, CRC_POLY=P.CRC_POLY, IW=P.IW, LMAX=P.LMAX,
-              SW=P.SW, DW=P.DW, CW=P.CW, ET=P.ET)
+              SW=P.SW, GAIN=P.GAIN, DW=P.DW, CW=P.CW, ET=P.ET)
     while n < a.max_frames and min(tot[d]["fe"] for d in DECODERS) < a.min_errors:
         jobs = [(snr, chunk, seed_base + 1000 * rnd + j, pd) for j in range(a.jobs)]
         for st in pool.map(run_chunk, jobs):
@@ -91,13 +91,14 @@ def main():
     ap.add_argument("--lmax", type=int, default=16)
     ap.add_argument("--iw", type=int, default=2)
     ap.add_argument("--sw", type=int, default=3)
+    ap.add_argument("--gain", type=float, default=None, help="front-end gain (default: 0.7 for SW=3, 0.5 for SW=4)")
     ap.add_argument("--et", type=int, default=-1)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--csv", default="")
     a = ap.parse_args()
-    P = Params(LMAX=a.lmax, IW=a.iw, SW=a.sw, ET=a.et)
+    P = Params(LMAX=a.lmax, IW=a.iw, SW=a.sw, ET=a.et, GAIN=default_gain(a.sw, a.gain))
     rows = []
-    print(f"k={P.K} N={P.N} CRC=0x{P.CRC_POLY:x} LMAX={P.LMAX} IW={P.IW} SW={P.SW} ET={P.ETV}")
+    print(f"k={P.K} N={P.N} CRC=0x{P.CRC_POLY:x} LMAX={P.LMAX} IW={P.IW} SW={P.SW} GAIN={P.GAIN} ET={P.ETV}")
     print("EbN0  dec    frames    FER       FER95lo   FER95hi   UER       BER")
     with Pool(a.jobs) as pool:
         for i, snr in enumerate(float(s) for s in a.snrs.split(",")):
