@@ -75,14 +75,16 @@ def test_edge_threshold_off_is_identity():
 
 def test_quantizer_gain():
     from slvd_golden import default_gain, quantize
-    y = np.linspace(-3, 3, 601)
+    # random samples: exact decision thresholds (where floor ties break upward)
+    # have probability zero, so q(y) + q(-y) == smax must hold everywhere
+    y = np.sort(np.random.default_rng(7).uniform(-3, 3, 5000))
     for sw in (3, 4):
         smax = (1 << sw) - 1
         g = default_gain(sw)
         q = quantize(y, sw, g)
         assert q.min() == 0 and q.max() == smax
-        assert np.all(np.diff(q) >= 0)                      # monotone
-        assert np.all(q + q[::-1] == smax)                   # symmetric mid-rise
+        assert np.all(np.diff(q) >= 0)                       # monotone
+        assert np.all(q + quantize(-y, sw, g) == smax)       # symmetric mid-rise
         assert quantize(np.array([1.0 / g]), sw, g)[0] == smax
     assert default_gain(3) == Params().GAIN and default_gain(5) == 1.0 and default_gain(3, 0.9) == 0.9
 
