@@ -13,7 +13,7 @@ import os
 
 import numpy as np
 
-from slvd_golden import Params, decode, make_frame
+from slvd_golden import Params, decode, default_gain, make_frame
 
 
 def main():
@@ -23,11 +23,13 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--lmax", type=int, default=16)
     ap.add_argument("--iw", type=int, default=2)
+    ap.add_argument("--sw", type=int, default=3, help="soft symbol width")
+    ap.add_argument("--gain", type=float, default=None, help="front-end gain (default: Params.GAIN for SW=3, 0.5 for SW=4)")
     ap.add_argument("--et", type=int, default=-1, help="edge-reduction threshold, -1 = off")
     ap.add_argument("--snrs", default="none,4,3,2,1.5,1,0.5,0",
                     help="comma list of Eb/N0 in dB; 'none' = noiseless")
     a = ap.parse_args()
-    P = Params(LMAX=a.lmax, IW=a.iw, ET=a.et)
+    P = Params(LMAX=a.lmax, IW=a.iw, ET=a.et, SW=a.sw, GAIN=default_gain(a.sw, a.gain))
     rng = np.random.default_rng(a.seed)
     snrs = [None if s == "none" else float(s) for s in a.snrs.split(",")]
     os.makedirs(a.out, exist_ok=True)
@@ -56,6 +58,7 @@ def main():
         fp.write(f"localparam P_IW = {P.IW};\nlocalparam P_LMAX = {P.LMAX};\n")
         fp.write(f"localparam P_SW = {P.SW};\nlocalparam P_DW = {P.DW};\nlocalparam P_CW = {P.CW};\n")
         fp.write(f"localparam P_ET = {P.ETV};\n")
+        fp.write(f"// front-end gain {P.GAIN}\n")
     print("golden outcome histogram:", dict(sorted(hist.items())))
 
 

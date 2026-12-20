@@ -10,7 +10,7 @@ import argparse
 
 import numpy as np
 
-from slvd_golden import Params, decode, make_frame
+from slvd_golden import Params, decode, default_gain, make_frame
 
 
 def main():
@@ -19,9 +19,11 @@ def main():
     ap.add_argument("--frames", type=int, default=2000)
     ap.add_argument("--lmax", type=int, default=16)
     ap.add_argument("--iw", type=int, default=2)
+    ap.add_argument("--sw", type=int, default=3, help="soft symbol width")
+    ap.add_argument("--gain", type=float, default=None, help="front-end gain (default: Params.GAIN for SW=3, 0.5 for SW=4)")
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()
-    P = Params(LMAX=a.lmax, IW=a.iw)
+    P = Params(LMAX=a.lmax, IW=a.iw, SW=a.sw, GAIN=default_gain(a.sw, a.gain))
     rng = np.random.default_rng(a.seed)
     print("EbN0_dB  FER       UER       erasure   mean_rank  p99_rank  paths_tried_mean")
     for snr in [float(s) for s in a.snrs.split(",")]:
