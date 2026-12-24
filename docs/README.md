@@ -235,7 +235,7 @@ All quantities below are analytical. The model is to be validated against cycle-
    5. FPGA (and, as a stretch, ASIC) results compared with parallel list Viterbi [11][12] and WAVA at matched FER.
 2. **Baselines.** Parallel list decoding in TCAS-I 2017 [11]; FPGA P-LVD on ZCU106, limited to list size 64 [12]; WAVA without list decoding [8].
 3. **Main risks.** Throughput must beat parallel list at matched FER; the low-SNR list-rank tail must be handled convincingly; TCAS-I reviewers may ask for ASIC numbers.
-4. **Supporting literature review:** Claude Doc "IEEE papers: parallel high-throughput Viterbi decoders" [16].
+4. **Supporting literature review:** project literature report "IEEE papers: parallel high-throughput Viterbi decoders" [16].
 
 ---
 
@@ -271,4 +271,4 @@ All quantities below are analytical. The model is to be validated against cycle-
 13. AMD (Xilinx), *Zynq-7000 SoC Data Sheet: Overview* (DS190). https://docs.amd.com/v/u/en-US/ds190-Zynq-7000-Overview
 14. AMD (Xilinx), *AXI DMA LogiCORE IP Product Guide* (PG021). https://docs.amd.com/r/en-US/pg021_axi_dma
 15. S. Lin and D. J. Costello, *Error Control Coding*, 2nd ed., Pearson, 2004 (tables of optimum rate-1/2 convolutional codes).
-16. Project literature report, "IEEE papers: parallel high-throughput Viterbi decoders," https://claude.ai/artifact/ACFmZMixEYbYYbMXw4ZWJ1 ; project notes `viterbi-q1/niche-comparison.md` and `viterbi-q1/q1-incubation-step4-slvd.md`.
+16. Project literature report, "IEEE papers: parallel high-throughput Viterbi decoders," not published; project notes `viterbi-q1/niche-comparison.md` and `viterbi-q1/q1-incubation-step4-slvd.md`.

@@ -2,7 +2,7 @@
 
 RTL, bit-true golden model and testbenches for a **parallel-state-transition serial list Viterbi decoder (PST-SLVD)** for CRC-aided tail-biting convolutional codes (CRC-TBCC), targeting a Zynq-7020 (PYNQ-Z2 / ZedBoard).
 
-## Status (branch `claude/project-thread-y0a53i`, 2026-12-14)
+## Status (2026-12-14)
 
 1. Python golden model of the full decoder: tail-biting encoder, DSO CRC, radix-4 wrap-around forward pass, serial list search with CRC and tail-biting checks, edge-reduction threshold ET, and an exact cycle model of the RTL.
 2. Floating-point reference decoder and plain WAVA baseline (`model/slvd_float.py`), FER/BER cross-check with 95% Wilson intervals (`model/ber_xcheck.py`), and a throughput/latency/FIFO-depth model (`model/latency_model.py`).
