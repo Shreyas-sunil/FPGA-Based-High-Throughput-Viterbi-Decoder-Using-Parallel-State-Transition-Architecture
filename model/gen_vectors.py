@@ -1,8 +1,8 @@
 """Generate RTL test vectors from the golden model.
 
 Writes, into the output directory:
-  sym.hex      NR lines per frame, each 4*SW bits (first symbol in the MSBs)
-  exp.hex      one line per frame: {cycles[15:0], erasure, rank[7:0], data[K-1:0]}
+  sym.mem      NR lines per frame, each 4*SW bits (first symbol in the MSBs)
+  exp.mem      one line per frame: {cycles[15:0], erasure, rank[7:0], data[K-1:0]}
                (data bit i = u_i; cycles = expected out_cycles from the cycle model)
   params.vh    Verilog localparams matching the vectors
 
@@ -34,7 +34,7 @@ def main():
     snrs = [None if s == "none" else float(s) for s in a.snrs.split(",")]
     os.makedirs(a.out, exist_ok=True)
     hist = {}
-    with open(os.path.join(a.out, "sym.hex"), "w") as fs, open(os.path.join(a.out, "exp.hex"), "w") as fe:
+    with open(os.path.join(a.out, "sym.mem"), "w") as fs, open(os.path.join(a.out, "exp.mem"), "w") as fe:
         for f in range(a.frames):
             snr = snrs[f % len(snrs)]
             data, sym = make_frame(rng, P, snr)

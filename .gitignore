@@ -1,5 +1,6 @@
 sim/vectors/
 sim/obj_dir/
+sim/obj_axis/
 sim/*.vvp
 sim/sim.log
 build/
