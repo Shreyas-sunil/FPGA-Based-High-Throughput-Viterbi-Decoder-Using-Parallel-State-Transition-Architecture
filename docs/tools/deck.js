@@ -41,8 +41,8 @@ function stat(s, x, y, big, label, col) {
 pres.addSection({ title: "Introduction" });
 let s = pres.addSlide({ masterName: "DARK", sectionTitle: "Introduction" });
 s.addText("A parallel-state-transition serial list Viterbi decoder for CRC-aided tail-biting codes", { placeholder: "title" });
-s.addText("FPGA-Based High-Throughput Viterbi Decoder Using Parallel State Transition Architecture\nZynq-7020 | target: IEEE TCAS-I | 2026-12-13", { placeholder: "body" });
-s.addNotes("Project overview deck. Architecture and theory; RTL is in progress. All numbers are targets or analytical estimates.");
+s.addText("FPGA-Based High-Throughput Viterbi Decoder Using Parallel State Transition Architecture\nZynq-7020 | target: IEEE TCAS-I | 2026-12-13, updated 2026-12-20", { placeholder: "body" });
+s.addNotes("Project overview deck. RTL, golden model and bit-true regression are in the repository; Vivado and on-board runs are pending. All numbers are targets or analytical estimates.");
 
 // 2 Problem and gap
 s = content("Short packets need near-optimal, fast decoding", "Introduction");
@@ -68,7 +68,7 @@ s.addText(numbered([
   "Six delay cells hold the state: 2^6 = 64 states.",
   "Each input bit produces two coded bits (c0, c1).",
   "Free distance 10: the standard K = 7 pair [Lin and Costello].",
-  "Soft input: 3-bit quantized LLRs.",
+  "Soft input: 3-bit quantized samples after a front-end gain of 0.7 (4-bit with gain 0.5 verified as an option).",
 ], 14), { x: 6.3, y: 1.0, w: 3.2, h: 3.7, valign: "top", color: C.text1, isTextBox: true });
 src(s, "Source: S. Lin and D. J. Costello, Error Control Coding, 2nd ed., 2004.");
 
@@ -183,10 +183,10 @@ s.addText(numbered([
 s = pres.addSlide({ masterName: "DARK", sectionTitle: "Verification and contribution" });
 s.addText("Next steps", { placeholder: "title" });
 s.addText(numbered([
-  "Finish RTL: radix-4 ACS array, wrap-around control, list engine, CRC.",
-  "Build the Python golden model and list-rank statistics (10^6 frames per SNR).",
+  "Done: RTL and bit-true golden model, 0 mismatches incl. cycle counts; fixed-point loss 0.17 dB (3-bit) / 0.05 dB (4-bit).",
   "Synthesize on Zynq-7020; measure f_max, resources, power, on-board latency.",
-  "Validate the latency model; run the L_max and FIFO-depth sweeps.",
+  "Frame-level decoupling (M3) and parallel queue insert ports in RTL.",
+  "Validate the latency model against out_cycles; run the L_max and FIFO-depth sweeps.",
 ], 15), { placeholder: "body" });
 
 (async () => {

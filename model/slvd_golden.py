@@ -15,7 +15,8 @@ Conventions
   inputs u_{2j-2}, u_{2j-1} and four coded symbols
   c1(u_{2j-2}), c2(u_{2j-2}), c1(u_{2j-1}), c2(u_{2j-1}).
   Predecessor x (0..3) of state s is ((s << 2) & 63) | x.
-* Soft input: SW-bit unsigned symbols, 0 = confident '0', 2^SW-1 = confident '1'.
+* Soft input: SW-bit unsigned symbols (front-end gain GAIN, then quantize()),
+  0 = confident '0', 2^SW-1 = confident '1'.
   Branch metric (distance, smaller is better): r if expected 0, (2^SW-1)-r if 1.
 * CRC: non-reflected, init 0, CRC bits appended MSB first after the K data bits.
 
@@ -123,6 +124,7 @@ class Params:
     IW: int = 2          # wrap-around forward iterations
     LMAX: int = 16       # list cap
     SW: int = 3          # soft symbol width
+    GAIN: float = 0.7    # front-end (AGC) gain applied before the SW-bit quantizer
     DW: int = 6          # stored delta width (saturating)
     CW: int = 12         # path cost width (saturating)
     ET: int = -1         # edge-reduction threshold on stored deltas; -1 = 2^DW-1 (off)
@@ -305,11 +307,23 @@ def worst_case_cycles(P: Params) -> int:
 
 
 # ----------------------------------------------------------------- channel
-def quantize(y, sw: int):
-    """Uniform SW-bit quantiser of BPSK samples (bit 1 -> +1)."""
+def quantize(y, sw: int, gain: float = 1.0):
+    """Uniform SW-bit mid-rise quantiser of BPSK samples (bit 1 -> +1) after a
+    front-end gain: levels 0..2^SW-1, clipping at |gain*y| = 1 - 1/(2^SW-1).
+    gain < 1 widens the clipping range relative to the noise; gain = 0.7 for
+    SW=3 and 0.5 for SW=4 minimise the FER at Eb/N0 = 3 dB (results/README.md)."""
     smax = (1 << sw) - 1
-    q = np.floor((y + 1.0) * (smax / 2.0) + 0.5)
+    q = np.floor((gain * np.asarray(y) + 1.0) * (smax / 2.0) + 0.5)
     return np.clip(q, 0, smax).astype(np.int64)
+
+
+DEFAULT_GAIN = {3: 0.7, 4: 0.5}
+
+
+def default_gain(sw: int, gain=None) -> float:
+    """Front-end gain: the explicit value if given, else the FER-optimised
+    gain for this soft width at Eb/N0 = 3 dB (1.0 for untuned widths)."""
+    return float(gain) if gain is not None else DEFAULT_GAIN.get(sw, 1.0)
 
 
 def make_frame(rng, P: Params, ebn0_db=None, return_y=False):
@@ -326,5 +340,5 @@ def make_frame(rng, P: Params, ebn0_db=None, return_y=False):
         sigma = np.sqrt(1.0 / (2 * rate * 10 ** (ebn0_db / 10)))
         y = x + sigma * rng.standard_normal(len(x))
     if return_y:
-        return data, quantize(y, P.SW), y
-    return data, quantize(y, P.SW)
+        return data, quantize(y, P.SW, P.GAIN), y
+    return data, quantize(y, P.SW, P.GAIN)

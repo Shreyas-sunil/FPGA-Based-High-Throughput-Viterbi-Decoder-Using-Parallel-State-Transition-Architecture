@@ -38,8 +38,8 @@ module tb_slvd_core;
   integer erasures = 0, cyc_sum = 0, cyc_max = 0, i;
 
   initial begin
-    $readmemh("sym.hex", sym_mem);
-    $readmemh("exp.hex", exp_mem);
+    $readmemh("sym.mem", sym_mem);
+    $readmemh("exp.mem", exp_mem);
     for (i = 0; i < 256; i = i + 1) rank_hist[i] = 0;
     in_valid = 0; out_ready = 0; in_sym = 0;
     repeat (4) @(posedge clk);
