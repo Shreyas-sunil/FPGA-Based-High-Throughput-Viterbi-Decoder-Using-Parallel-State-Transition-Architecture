@@ -2,7 +2,7 @@
 
 RTL, bit-true golden model and testbenches for a **parallel-state-transition serial list Viterbi decoder (PST-SLVD)** for CRC-aided tail-biting convolutional codes (CRC-TBCC), targeting a Zynq-7020 (PYNQ-Z2 / ZedBoard).
 
-## Status (2026-12-20)
+## Status (2026-12-29)
 
 1. Python golden model of the full decoder: tail-biting encoder, DSO CRC, radix-4 wrap-around forward pass, serial list search with CRC and tail-biting checks, edge-reduction threshold ET, and an exact cycle model of the RTL.
 2. Floating-point reference decoder and plain WAVA baseline (`model/slvd_float.py`), FER/BER cross-check with 95% Wilson intervals (`model/ber_xcheck.py`), and a throughput/latency/FIFO-depth model (`model/latency_model.py`).
@@ -11,7 +11,8 @@ RTL, bit-true golden model and testbenches for a **parallel-state-transition ser
 5. Verified in Verilator 5.020 on 2026-12-14: 3000 frames (LMAX=16), 1500 frames (LMAX=64, IW=3), 1500 frames (ET=16), 1000 frames (LMAX=8, ET=8) and 2 x 1000 frames after the lint fix, at Eb/N0 0 to 4 dB plus noiseless frames, with 0 mismatches including out_cycles.
 6. Milestone M1 closed on 2026-12-20: the fixed-point FER gap came from clipping the channel samples at |y| = 1, not from metric or delta saturation. A front-end gain before the quantizer (0.7 for 3-bit, 0.5 for 4-bit input) brings the loss at FER 1e-3 from 0.27 dB to 0.17 dB (3-bit) and 0.05 dB (4-bit). See `results/README.md`.
 7. Verified in Verilator 5.020 on 2026-12-20 after the candidate-queue clean-up: 2000 frames (defaults), 2000 frames (SW=4), 1000 frames (SW=4, LMAX=64, IW=3), 1000 frames (SW=4, ET=16), 800 frames (LMAX=64, IW=3) and 1000 frames (LMAX=8, ET=8), with 0 mismatches including out_cycles. CI runs the same regression on every push.
-8. Not yet done: Vivado synthesis and timing closure (scripts provided, not run), on-board measurement, frame-level decoupling (milestone M3), parallel queue-insert ports and multiple list engines (modelled in `latency_model.py`, not in RTL), ASIC flow.
+8. Prepared for Vivado on 2026-12-29, with unchanged outputs and cycle counts: registered branch-metric lookahead, prefetched list expansion with a registered queue-insert port, plain 64:1 muxes instead of variable part-selects, explicit RAM styles, resets on control registers only, a 128-bit output stream that AXI DMA accepts, and corrected constraints and scripts. Verilator 5.020 regression: 0 mismatches including out_cycles in 7200 frames over 8 configurations, on the core and on the AXI4-Stream wrapper (`make -C sim run-axis`). See `docs/architecture.md`, section 5.
+9. Not yet done: Vivado synthesis and timing closure (scripts provided, not run), on-board measurement, frame-level decoupling (milestone M3), parallel queue-insert ports and multiple list engines (modelled in `latency_model.py`, not in RTL), ASIC flow.
 
 All throughput and latency figures in this repository are targets derived from the cycle model at an assumed clock, not measurements, until post-route timing and on-board runs exist.
 
@@ -46,9 +47,10 @@ All throughput and latency figures in this repository are targets derived from t
 | `rtl/slvd_pq.v` | bounded sorted candidate queue (1 insert or pop per cycle) |
 | `rtl/slvd_core.v` | decoder core |
 | `rtl/slvd_axis.v` | AXI4-Stream wrapper |
-| `tb/tb_slvd_core.v` | self-checking testbench |
+| `tb/tb_slvd_core.v` | self-checking testbench of the core |
+| `tb/tb_slvd_axis.v` | self-checking testbench of the AXI4-Stream wrapper |
 | `sim/Makefile` | regression flow |
-| `fpga/zynq7020/` | Vivado OOC synthesis/implementation and IP-packaging scripts |
+| `fpga/zynq7020/` | Vivado scripts: project creation, OOC synthesis/implementation, IP packaging |
 | `docs/architecture.md` | architecture, cycle budget, roadmap |
 
 ## Running
@@ -61,12 +63,17 @@ make -C sim FRAMES=2000 SEED=1          # bit-true RTL regression
 make -C sim clean && make -C sim FRAMES=1000 LMAX=64 IW=3
 make -C sim FRAMES=1000 ET=16           # with edge reduction
 make -C sim clean && make -C sim FRAMES=1000 SW=4   # 4-bit soft input
+make -C sim run-axis FRAMES=2000        # AXI4-Stream wrapper regression
+make -C sim clean && make -C sim run-xsim FRAMES=100   # both testbenches in the Vivado simulator
 make -C sim lint                        # Verilator lint of the AXI wrapper + core
 python3 model/ber_xcheck.py --snrs 1,2,3,4 --min-errors 100 --lmax 16 --sw 3 --csv results/x.csv
 python3 model/gain_sweep.py --snr 3 --sw 4 --gains 0.4,0.5,0.6,1.0 --frames 20000
 python3 model/latency_model.py --snrs 2,3,4 --frames 20000 --ports 3 --engines 2
 python3 model/fer_sim.py --snrs 1,2,3,4 --frames 5000
-vivado -mode batch -source fpga/zynq7020/synth_ooc.tcl     # Zynq-7020 OOC P&R
+vivado -mode batch -source fpga/zynq7020/synth_ooc.tcl     # Zynq-7020 OOC P&R at 100 MHz, reports in build/zynq7020
+vivado -mode batch -source fpga/zynq7020/synth_ooc.tcl -tclargs xc7z020clg484-1 8.000   # other part / period
+make -C sim clean && make -C sim vectors FRAMES=100 && \
+  vivado -mode batch -source fpga/zynq7020/create_project.tcl   # GUI project: build/vivado/slvd.xpr
 vivado -mode batch -source fpga/zynq7020/package_ip.tcl    # IP for a block design
 ```
 

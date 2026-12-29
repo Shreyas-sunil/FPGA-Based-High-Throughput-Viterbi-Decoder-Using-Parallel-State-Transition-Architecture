@@ -23,14 +23,14 @@ Scope note: with WAVA-initialized metrics, the list is ordered by the last-itera
 
 | Block | Implementation | Size (defaults) |
 |---|---|---|
-| Input buffer | 36 x 12 b register file | 432 FF / LUTRAM |
-| BMU | 16 shared radix-4 metrics per cycle (`slvd_bm4.v`) | 16 x 5 b |
+| Input buffer | 36 x 12 b distributed RAM | 432 b LUTRAM |
+| BMU | 16 shared radix-4 metrics per cycle, computed one stage ahead and registered (`slvd_bm4.v`) | 16 x 5 b |
 | ACS array | 64 radix-4 units, all-pairs 4-way compare, modulo 10 b metrics, 1 stage per cycle | 64 x 4 adders + 6 comparators |
 | Delta stage | pipelined 1 cycle behind the ACS, 26 b per state per stage | 2,560 FF of pipeline |
-| Delta/decision memory | 36 rows x 1,664 b, simple dual port | BRAM or LUTRAM, chosen by the tool for a 36-deep memory [verify in Vivado] |
+| Delta/decision memory | 36 rows x 1,664 b, simple dual port, `ram_style = "block"`, read enabled only during the list search | 47 RAMB18 = 23.5 RAMB36 (1,664 / 36 b, rounded up) |
 | Min tree | 6-cycle iterative pairwise reduction | 64 x 16 b |
-| Path store | LMAX x 37 x 6 b | 3,552 FF at LMAX=16 |
-| Candidate queue | systolic insertion sort, 1 insert or pop per cycle, one generate block per position (`slvd_pq.v`) | LMAX x (12 + 20) b |
+| Path store | LMAX x 37 x 6 b distributed RAM | 3,552 b LUTRAM at LMAX=16 |
+| Candidate queue | systolic insertion sort, registered insert port, 1 insert or pop per cycle, one generate block per position (`slvd_pq.v`) | LMAX x (12 + 20) b |
 | TB + CRC check | combinational: start == end state, XOR of 64 constant CRC columns | 1 cycle |
 
 ## 3. Cycle budget
@@ -58,6 +58,21 @@ A rank-1 frame takes 118 cycles after loading (k=64, N=72). The golden model rep
 6a. Done 2026-12-20: soft-input quantization (section 1a). Open: choose SW=3 or SW=4 as the paper default after Vivado reports the cost of the wider input.
 6. Zynq block design: PS, AXI DMA, slvd_axis, PYNQ driver, and on-board latency histograms.
 7. Analytical list-rank-to-throughput and latency model, validated against the `out_cycles` measurements.
+
+## 5. Vivado mapping (2026-12-29)
+
+None of these changes alters an output bit or `out_cycles`.
+
+1. **Branch metrics one stage ahead.** The next stage's symbols are already in the input buffer, so its 16 metrics are registered (`bmv`). The ACS loop holds only adder, compare and select.
+2. **List engine prefetch.** Traceback keeps the current state in a register (`tb_s`). Expansion fetches the row slice of the next node early (`ex_sl`) and computes the next candidate into a registered insert port (`pq_ins*`). This splits block RAM -> 64:1 mux -> adder -> 16 comparators into three cycles that overlap with existing ones.
+3. **No variable part-select with a stride of 6, 10 or 26 bits.** Selections go through arrays, so they elaborate to 4:1, 37:1 and 64:1 muxes instead of wide shifters. Yosys 0.33 ran out of memory (7 GB cap) on the earlier RTL and finishes the current one in about 70 s with 0.45 GB.
+4. **Memories.** The RAM style is set explicitly, and the read port of the delta memory is off while it is written.
+5. **Reset.** Synchronous, on control registers only.
+6. **Output stream.** `m_axis_tdata` is 128 bits (`OW`). AXI DMA supports stream widths of 8 to 1,024 bits in powers of two (AMD PG021), so the earlier 88-bit word could not connect directly.
+7. **Parameter checks.** An illegal parameter set stops elaboration on a missing module named after the violated rule, for example `slvd_ERROR_LMAX_must_be_1_to_128`.
+8. **Constraints.** `synth_ooc.tcl` passes the requested period to synthesis as well (before, synthesis always saw 10 ns), sets a 2 ns boundary budget and fails if setup or hold is not met.
+
+Open-source estimate for the defaults (Yosys 0.33, `synth_xilinx`, not Vivado): about 14,800 LUTs including LUTRAM (28% of a Zynq-7020), 5,143 FFs (5%), 47 RAMB18 (17% of the block RAM). Vivado utilization, timing and power are still to be run.
 
 ## Sources
 
